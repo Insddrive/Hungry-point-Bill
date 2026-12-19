@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quickbill-pwa-cache-v3';
+const CACHE_NAME = 'quickbill-pwa-cache-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -15,7 +15,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) => {
       return Promise.allSettled(
         ASSETS_TO_CACHE.map((url) =>
-          cache.add(url).catch(() => {
+          cache.add(url.startsWith('./') ? new Request(url, { cache: 'reload' }) : url).catch(() => {
             // Ignore missing optional user icons until uploaded
           })
         )
