@@ -598,7 +598,7 @@
 
           if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-              navigator.serviceWorker.register('sw.js?v=6', { updateViaCache: 'none' }).then((reg) => {
+              navigator.serviceWorker.register('sw.js?v=7', { updateViaCache: 'none' }).then((reg) => {
                 reg.update().catch(() => {});
               }).catch(() => {});
             });
@@ -785,10 +785,16 @@
     function createNewOrderBlock() {
       const themeIndex = appState.colorCounter % ORDER_THEMES.length;
       appState.colorCounter += 1;
+      if (typeof appState.nextBillNumber !== 'number' || isNaN(appState.nextBillNumber) || appState.nextBillNumber < 1001) {
+        appState.nextBillNumber = 1001;
+      }
+      const assignedBillNo = String(appState.nextBillNumber);
+      appState.nextBillNumber += 1;
       return {
         id: uid(),
         customerName: '',
         customerPhone: '',
+        billNumber: assignedBillNo,
         cashGiven: '',
         orderType: '', // 'PACK' or 'DINE IN'
         createdAt: formatTimeNow(),
@@ -899,11 +905,23 @@
 
     function normalizeLoadedState(state) {
       if (!state || !Array.isArray(state.tabs)) return;
+      if (typeof state.nextBillNumber !== 'number' || isNaN(state.nextBillNumber) || state.nextBillNumber < 1001) {
+        state.nextBillNumber = 1001;
+      }
       state.tabs.forEach(tab => {
         if (!Array.isArray(tab.orders)) return;
         tab.orders.forEach(order => {
           if (typeof order.cashGiven === 'undefined') order.cashGiven = '';
           if (typeof order.orderType === 'undefined') order.orderType = '';
+          if (typeof order.billNumber === 'undefined' || String(order.billNumber).trim() === '') {
+            order.billNumber = String(state.nextBillNumber);
+            state.nextBillNumber += 1;
+          } else {
+            const parsedBill = parseInt(String(order.billNumber).trim(), 10);
+            if (!isNaN(parsedBill) && parsedBill >= state.nextBillNumber) {
+              state.nextBillNumber = parsedBill + 1;
+            }
+          }
           if (!Array.isArray(order.items)) return;
           order.items.forEach(item => {
             if (!item.qty || item.qty < 1) item.qty = 1;
@@ -941,6 +959,7 @@
         }
       } else {
         appState.colorCounter = 0;
+        appState.nextBillNumber = 1001;
         const firstTab = createNewTabObject('Tab 1');
         appState.tabs = [firstTab];
         appState.activeTabId = firstTab.id;
@@ -2994,6 +3013,22 @@ QRCode.createBytes = function(buffer, rsBlocks) {
       saveState();
     }
 
+    function handleBillNumberChange(orderId, value) {
+      const tab = getActiveTab();
+      if (!tab) return;
+      const order = tab.orders.find(o => o.id === orderId);
+      if (!order) return;
+      const trimmed = String(value || '').trim();
+      order.billNumber = trimmed;
+      const parsed = parseInt(trimmed, 10);
+      if (!isNaN(parsed) && parsed >= 1001) {
+        if (typeof appState.nextBillNumber !== 'number' || parsed >= appState.nextBillNumber) {
+          appState.nextBillNumber = parsed + 1;
+        }
+      }
+      saveState(true);
+    }
+
     /**************************************************************
      * ORDER & SMART UNIFIED BOX ACTIONS
      **************************************************************/
@@ -3698,10 +3733,10 @@ QRCode.createBytes = function(buffer, rsBlocks) {
         <div class="thermal-slip-page">
           <!-- Shop Header Details -->
           <div style="text-align: center; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1.5px dashed #000;">
-            <div style="font-size: 20px; font-weight: 900; letter-spacing: 0.5px; line-height: 1.15; margin-bottom: 2px;">Hungry Point</div>
+            <div style="font-size: 26px; font-weight: 900; letter-spacing: 0.6px; line-height: 1.1; margin-bottom: 3px;">Hungry Point</div>
             <div style="font-size: 10px; font-weight: 700; line-height: 1.35;">Opp. Senior Secondary Boys School, Amritsar</div>
             <div style="font-size: 10px; font-weight: 700; line-height: 1.35;">Batala Road, Verka, Amritsar - 143501</div>
-            <div style="font-size: 11.5px; font-weight: 900; margin-top: 2px; line-height: 1.3;">Ph: 8725862111</div>
+            <div style="font-size: 11px; font-weight: 900; margin-top: 2px; line-height: 1.3;">Ph: 90417-55589, 90418-55589</div>
             <div style="font-size: 9px; font-weight: 700; margin-top: 2px; line-height: 1.3;">GSTIN: 03JUKPS1374C1ZK | FSSAI: 12124002000300</div>
           </div>
 
@@ -4316,6 +4351,7 @@ QRCode.createBytes = function(buffer, rsBlocks) {
                   placeholder="Bill No..."
                   value="${escapeHtml(String(order.billNumber ?? ''))}"
                   oninput="handleBillNumberInput('${order.id}', this.value)"
+                  onchange="handleBillNumberChange('${order.id}', this.value)"
                   class="w-full px-2 py-1 rounded-lg text-center text-sm font-bold font-mono-num text-slate-900 placeholder:text-slate-400 placeholder:text-xs placeholder:font-medium focus:outline-none transition ${theme.inputOutline}"
                 />
               </div>
