@@ -590,7 +590,16 @@
 
           if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-              navigator.serviceWorker.register('sw.js').catch(() => {});
+              navigator.serviceWorker.register('sw.js?v=4', { updateViaCache: 'none' }).then((reg) => {
+                reg.update().catch(() => {});
+              }).catch(() => {});
+            });
+            let swRefreshing = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+              if (!swRefreshing) {
+                swRefreshing = true;
+                window.location.reload();
+              }
             });
           }
         }
@@ -2326,18 +2335,25 @@ QRCode.createBytes = function(buffer, rsBlocks) {
     }
 
     const BOGO_ELIGIBLE_NAMES = [
+      'Single Cheese Pizza',
+      'Double Cheese Pizza', 'Cheese & Mushroom Pizza', 'Cheese & Corn Pizza', 'Cheese & Tomato Pizza',
       'Makhani Paneer Pizza', 'Tandoori Paneer Pizza', 'Achari Pizza', 'Farm Fresh Pizza', 'Delight Pizza',
       'Mexican Pizza', 'Classic Pizza', 'Black & White Pizza', 'Spicy Paneer Pizza', 'Chilly Pizza',
       'Mix Veg. Pizza', 'Veg. Supreme Pizza', 'Laden Pizza'
     ];
 
     const BOGO_PIZZA_RATES = {
+      219: { cat: 'Single Cheese', size: 'Medium' },
+      267: { cat: 'Double Cheese', size: 'Medium' },
       333: { cat: 'Veg 1', size: 'Medium' },
       395: { cat: 'Veg 2', size: 'Medium' },
       457: { cat: 'Veg 3', size: 'Medium' },
+      338: { cat: 'Single Cheese', size: 'Large' },
+      381: { cat: 'Double Cheese', size: 'Large' },
       510: { cat: 'Veg 1', size: 'Large' },
       533: { cat: 'Veg 2', size: 'Large' },
       576: { cat: 'Veg 3', size: 'Large' },
+      543: { cat: 'Double Cheese', size: 'Giant' },
       681: { cat: 'Veg 1', size: 'Giant' },
       800: { cat: 'Veg 2', size: 'Giant' },
       914: { cat: 'Veg 3', size: 'Giant' }
@@ -2347,18 +2363,26 @@ QRCode.createBytes = function(buffer, rsBlocks) {
       const amt = parseFloat(item?.amount);
       if (isNaN(amt) || amt <= 0) return null;
       const name = String(item?.name || '').trim();
-      if (name.includes('Single Cheese')) return null;
+      const lowerName = name.toLowerCase();
+
+      if (lowerName.includes('(regular)') || lowerName.includes('mini')) return null;
+
+      if (lowerName.includes('pizza')) {
+        if (lowerName.includes('(giant)')) return { size: 'Giant', price: amt, name };
+        if (lowerName.includes('(large)')) return { size: 'Large', price: amt, name };
+        if (lowerName.includes('(medium)')) return { size: 'Medium', price: amt, name };
+      }
 
       for (let i = 0; i < BOGO_ELIGIBLE_NAMES.length; i++) {
         const bn = BOGO_ELIGIBLE_NAMES[i];
         if (name.includes(bn)) {
-          if (name.includes('(Medium)') || amt === 333 || amt === 395 || amt === 457) {
+          if (amt === 219 || amt === 267 || amt === 333 || amt === 395 || amt === 457) {
             return { size: 'Medium', price: amt, name: bn };
           }
-          if (name.includes('(Large)') || amt === 510 || amt === 533 || amt === 576) {
+          if (amt === 338 || amt === 381 || amt === 510 || amt === 533 || amt === 576) {
             return { size: 'Large', price: amt, name: bn };
           }
-          if (name.includes('(Giant)') || amt === 681 || amt === 800 || amt === 914) {
+          if (amt === 543 || amt === 681 || amt === 800 || amt === 914) {
             return { size: 'Giant', price: amt, name: bn };
           }
         }
@@ -2784,7 +2808,7 @@ QRCode.createBytes = function(buffer, rsBlocks) {
               isCurrent ? 'bg-indigo-50/90 font-bold text-indigo-950' : 'font-medium text-slate-800'
             }">
             <div class="min-w-0 flex-1">
-              <div class="truncate">${escapeHtml(entry.name)}</div>
+              <div class="whitespace-normal break-words leading-snug">${escapeHtml(entry.name)}</div>
               <div class="text-[10px] text-slate-400">${escapeHtml(entry.category)}</div>
             </div>
             <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-900 text-[11px] font-bold shrink-0">
@@ -3095,6 +3119,7 @@ QRCode.createBytes = function(buffer, rsBlocks) {
       const boxEl = document.getElementById(`item-box-${item.id}`);
       const inputEl = document.getElementById(`item-input-${item.id}`);
       const rupeePrefixEl = document.getElementById(`rupee-prefix-${item.id}`);
+      const gstRateEl = document.getElementById(`item-gst-rate-${item.id}`);
       const lineTotalEl = document.getElementById(`item-line-total-${item.id}`);
       const bogoBtnEl = document.getElementById(`item-bogo-btn-${item.id}`);
       const qtyBadge = document.getElementById(`qty-badge-${item.id}`);
@@ -3174,6 +3199,20 @@ QRCode.createBytes = function(buffer, rsBlocks) {
           bogoBtnEl.classList.add('hidden');
           bogoBtnEl.classList.remove('inline-flex');
           bogoBtnEl.innerHTML = '';
+        }
+      }
+
+      // Update Top GST-Inclusive Rate badge next to #number
+      if (gstRateEl) {
+        const isTaxable = item.taxable !== false;
+        const chargedQty = Math.max(0, qty - activeFreeQty);
+        if (hasValidAmount && isTaxable && chargedQty > 0) {
+          const withGstAmt = Math.round((unitVal * chargedQty) * 1.05);
+          gstRateEl.textContent = `GST ₹${withGstAmt}`;
+          gstRateEl.classList.remove('hidden');
+        } else {
+          gstRateEl.textContent = '';
+          gstRateEl.classList.add('hidden');
         }
       }
 
@@ -3282,6 +3321,7 @@ QRCode.createBytes = function(buffer, rsBlocks) {
       saveState();
 
       updateSingleTaxBadgeDOM(order.id, item);
+      syncSmartUnifiedBoxUI(order.id, item);
       updateOrderLiveFooterDOM(order);
       updateTabSummaryStats(tab);
     }
@@ -3753,6 +3793,10 @@ QRCode.createBytes = function(buffer, rsBlocks) {
       const eligibleDiscount = eligibleInfo ? eligibleInfo.discountAmount : 0;
       const activeFreeQty = isBogoActive ? eligibleFreeQty : 0;
 
+      const chargedQty = Math.max(0, qty - activeFreeQty);
+      const showGstBadge = hasValidAmount && isTaxable && chargedQty > 0;
+      const gstRateText = showGstBadge ? `GST ₹${Math.round((unitVal * chargedQty) * 1.05)}` : '';
+
       const showLineTotal = hasValidAmount && (qty > 1 || activeFreeQty > 0);
       let lineTotalText = '';
       if (activeFreeQty > 0) {
@@ -3795,6 +3839,9 @@ QRCode.createBytes = function(buffer, rsBlocks) {
           <div id="item-top-bar-${item.id}" class="flex items-center justify-between gap-1 mb-1">
             <div class="flex items-center gap-1 min-w-0 flex-wrap">
               <span class="text-[10px] font-bold px-1 rounded ${theme.badge} shrink-0">#${indexNumber}</span>
+              <span id="item-gst-rate-${item.id}" class="${showGstBadge ? '' : 'hidden'} text-[10px] font-extrabold font-mono-num text-emerald-800 bg-emerald-50 border border-emerald-200 px-1 rounded shrink-0" title="Rate with 5% GST">
+                ${gstRateText}
+              </span>
               <button
                 type="button"
                 tabindex="-1"
